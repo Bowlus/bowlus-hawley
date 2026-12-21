@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const actorIndex = process.argv.indexOf("--actor");
 const ACTOR = actorIndex > 0 ? process.argv[actorIndex + 1] || "" : "";
-const TYPES = ["new_part", "new_revision", "release", "retire", "edit", "correct", "link_change"];
+const TYPES = ["new_part", "new_revision", "release", "retire", "edit", "correct", "link_change", "delete_draft"];
 
 const TOOLS = [
   {

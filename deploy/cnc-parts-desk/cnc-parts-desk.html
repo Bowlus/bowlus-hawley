@@ -165,6 +165,7 @@ const TYPES = {
   release: "Release a revision",
   edit: "Edit a draft",
   retire: "Retire a revision",
+  delete_draft: "Delete a draft",
   new_part: "New part",
   link_change: "Link a Part Revision record",
   follow_up: "Flag for Claude"
@@ -334,6 +335,7 @@ const SHOW = {
   correct: ["part_number", "new_part_number", "part_name", "material_name", "quantity_on_sheet", "effective_from_vin"],
   edit: ["part_number", "part_name", "material_name", "quantity_on_sheet", "engineering_change_ref"],
   retire: ["part_number"],
+  delete_draft: ["part_number"],
   new_part: ["part_base", "part_name", "material_name", "quantity_on_sheet", "engineering_change_ref"],
   link_change: ["part_number"],
   follow_up: ["part_number"]
@@ -344,6 +346,7 @@ const WHY = {
   release: ["Why release it now", "e.g. Tested on VIN 338; ready for production."],
   correct: ["What was wrong", "e.g. Typed the wrong suffix; the part is 24601BG."],
   edit: ["What you're changing on the draft", "e.g. Material should be Anodized 040."],
+  delete_draft: ["Why delete it", "e.g. Duplicate of 30312F, made by accident."],
   retire: ["Why it's no longer used", "e.g. Replaced by 20661A on all models."],
   new_part: ["What the part is for", "e.g. New bracket for the Alde boiler plate."],
   link_change: ["Why link this record", "e.g. PR-12 covers this revision too."],
@@ -356,6 +359,7 @@ const HINTS = {
   release: "The revision is used from this VIN on. Earlier VINs keep the revision they had.",
   edit: "Only drafts can be edited. Released revisions stay as they were built; ask for a new revision instead.",
   retire: "Marks the revision as no longer used.",
+  delete_draft: "Removes a draft made by mistake, with any Part Revision record only it used. Only drafts; the history keeps a copy.",
   new_part: "Creates a new base number with a draft revision A.",
   link_change: "Connects an existing Part Revision record (PR) to a revision, without changing the part.",
   follow_up: "For a draft that can't go further yet (missing VIN, waiting on a check). Say what's missing under Why; Claude follows up with you."
@@ -369,8 +373,8 @@ function wireForm(part) {
     for (const key of ["part_number", "new_part_number", "part_base", "effective_from_vin", "part_name", "material_name", "quantity_on_sheet", "engineering_change_ref"]) $(`w-${key}`).hidden = !SHOW[type].includes(key);
     if (type === "link_change" && $("f-eco").value !== "existing") $("f-eco").value = "existing";
     const eco = $("f-eco").value;
-    $("w-eco").hidden = type === "link_change" || type === "follow_up";
-    if (type === "follow_up" && $("f-eco").value) $("f-eco").value = "";
+    $("w-eco").hidden = ["link_change", "follow_up", "delete_draft"].includes(type);
+    if (["follow_up", "delete_draft"].includes(type) && $("f-eco").value) $("f-eco").value = "";
     $("w-change_number").hidden = eco !== "existing";
     for (const key of ["eco_description", "eco_first_vin", "asana_link"]) $(`w-${key}`).hidden = eco !== "new";
     $("type-hint").textContent = HINTS[type];
@@ -380,7 +384,7 @@ function wireForm(part) {
     $("current-reason").hidden = !rev?.change_reason;
     if (rev?.change_reason) $("current-reason").textContent = `${rev.part_number}'s reason so far: ${rev.change_reason}`;
     $("vin-req").hidden = type === "correct";
-    if (type === "release") {
+    if (type === "release" || type === "delete_draft") {
       const draft = part.revisions.find(r => r.status === "draft");
       if (draft && !$("f-part_number").dataset.touched) $("f-part_number").value = draft.part_number;
     }
@@ -479,7 +483,7 @@ function collect(part) {
   }
   if (type !== "new_part") out.part_base = part.part_base;
   if (type === "new_part") out.part_base_new = out.part_base;
-  const eco = type === "link_change" ? "existing" : type === "follow_up" ? "" : $("f-eco").value;
+  const eco = type === "link_change" ? "existing" : type === "follow_up" || type === "delete_draft" ? "" : $("f-eco").value;
   if (eco === "new") {
     out.eco = "new";
     for (const key of ["eco_description", "eco_first_vin", "asana_link"]) { const v = $(`f-${key}`).value.trim(); if (v) out[key] = v; }
@@ -501,6 +505,10 @@ function validate(r, part) {
     if (r.new_part_number && !/^[A-Z0-9-]+$/.test(r.new_part_number)) return "The part number can only have letters, digits or dashes.";
     if (r.new_part_number && state.parts.some(p => p.revisions.some(x => x.part_number === r.new_part_number))) return `${r.new_part_number} already exists.`;
     if (r.effective_from_vin && !/^d+$/.test(r.effective_from_vin)) return "VIN must be a number.";
+  }
+  if (r.type === "delete_draft") {
+    const rev = part.revisions.find(x => x.part_number === r.part_number);
+    if (rev && rev.status !== "draft") return `${rev.part_number} is ${STATUS_TEXT[rev.status].toLowerCase()}. Only drafts can be deleted; retire it instead.`;
   }
   if (r.type === "edit") {
     const rev = part.revisions.find(x => x.part_number === r.part_number);

@@ -7,7 +7,7 @@
 //
 // A request is {id, type, requestedByEmail, part_base?, part_number?, revision?, effective_from_vin?, part_name?,
 // material_name?, quantity_on_sheet?, notes?, change_reason, engineering_change_ref?}. Types: new_part,
-// new_revision, release, retire, edit, correct, link_change ("correct" fixes a wrong value or part number on any revision
+// new_revision, release, retire, edit, correct, delete_draft, link_change ("correct" fixes a wrong value or part number on any revision
 // in place, with new_part_number for a rename). Any change can also record a Part Revision (PR-n, the everyday
 // CAD/part change record; not a formal ECO): eco "new" creates one (eco_description, eco_first_vin, asana_link; defaults
 // from the change) and links it to the revision; eco "PR-12" links an existing one. `apply` prints one JSON line {ok, summary} or {ok:false, error}.
@@ -85,8 +85,28 @@ export async function applyRequest(client, request) {
     if (!text(request.eco) || text(request.eco) === "new" || text(request.eco) === "none") fail("Pick the Part Revision to link, like PR-12.");
     return `Linked to ${target.part_number}.${await recordEngineeringChange(client, request, { partNumber: target.part_number }, actor)}`;
   }
+  if (request.type === "delete_draft") return deleteDraft(client, request);
   const change = await applyChange(client, request, reason, actor);
   return `${change.summary}${await recordEngineeringChange(client, request, change, actor)}`;
+}
+
+// Removes a draft made by mistake. Only drafts: anything released was built and stays in the record (retire it
+// instead). Part Revision records linked only to this draft go with it; the part goes too if this was its only
+// revision. The history trigger keeps a copy of every deleted row and who deleted it.
+async function deleteDraft(client, request) {
+  const target = await revisionByNumber(client, request.part_number);
+  if (target.status !== "draft") fail(`${target.part_number} is ${target.status}. Only drafts can be deleted; retire it instead.`);
+  const { rows: ecos } = await client.query(
+    `select e.eco_id, e.change_number from parts.cnc_part_revision_changes l join parts.engineering_changes e using (eco_id)
+      where l.revision_id = $1 and not exists (select 1 from parts.cnc_part_revision_changes o where o.eco_id = l.eco_id and o.revision_id <> $1)`,
+    [target.revision_id]
+  );
+  await client.query("delete from parts.cnc_part_revision_changes where revision_id = $1", [target.revision_id]);
+  for (const eco of ecos) await client.query("delete from parts.engineering_changes where eco_id = $1", [eco.eco_id]);
+  await client.query("delete from parts.cnc_part_revisions where revision_id = $1", [target.revision_id]);
+  const { rows: [{ n: left }] } = await client.query("select count(*)::int as n from parts.cnc_part_revisions where part_base = $1", [target.part_base]);
+  if (!left) await client.query("delete from parts.cnc_parts where part_base = $1", [target.part_base]);
+  return `Deleted draft ${target.part_number}${ecos.length ? ` and ${ecos.map(e => e.change_number).join(", ")}` : ""}${left ? "" : `; part ${target.part_base} had no other revisions, so it was removed too`}.`;
 }
 
 async function applyChange(client, request, reason, actor) {

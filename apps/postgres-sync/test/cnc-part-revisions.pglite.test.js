@@ -162,6 +162,27 @@ test("the desk corrects a wrong part number or value directly, on released revis
   assert.ok(slice.history.length && slice.history.every(h => ["01201", "24601BG", "24601BE"].includes(h.part_base)));
 });
 
+test("the desk deletes a draft made by mistake, with a Part Revision record only it used, and never a released revision", async () => {
+  const { applyRequest } = await import("../../../scripts/cnc-parts-desk.mjs");
+  const db = await database([["r1", "30312E", "Edge Band"]]);
+  const run = async request => {
+    await db.exec("begin");
+    try { const out = await applyRequest(db, { id: "d1", requestedByEmail: "jacob@bowlus.com", change_reason: "Duplicate", ...request }); await db.exec("commit"); return out; }
+    catch (error) { await db.exec("rollback"); throw error; }
+  };
+  await run({ type: "new_revision", part_base: "30312", eco: "new" });
+  await run({ type: "new_revision", part_base: "30312", eco: "new" });
+  await run({ type: "link_change", part_number: "30312E", eco: "PR-1" });
+  assert.match(await run({ type: "delete_draft", part_number: "30312G" }), /^Deleted draft 30312G and PR-2\.$/);
+  assert.match(await run({ type: "delete_draft", part_number: "30312F" }), /^Deleted draft 30312F\.$/); // PR-1 is also on 30312E, so it stays
+  assert.deepEqual((await rows(db, "select change_number from parts.engineering_changes")).map(r => r.change_number), ["PR-1"]);
+  await assert.rejects(run({ type: "delete_draft", part_number: "30312E" }), /Only drafts can be deleted/);
+  assert.match(await run({ type: "new_part", part_base: "77001", part_name: "Oops" }), /77001A/);
+  assert.match(await run({ type: "delete_draft", part_number: "77001A" }), /part 77001 had no other revisions/);
+  assert.equal((await rows(db, "select count(*)::int n from parts.cnc_parts where part_base = '77001'"))[0].n, 0);
+  assert.ok((await rows(db, "select 1 from parts.cnc_part_history where operation = 'delete' and changed_by = 'jacob@bowlus.com (CNC Parts Desk d1)'")).length >= 3);
+});
+
 test("migration 058 splits letter-prefixed part numbers into base + letter, but not different parts sharing a number", async () => {
   const db = await database([
     ["r1", "F84A", "Tail \"A\" Panel TA", false, ["sh1"]],

@@ -55,6 +55,8 @@ as `cnc-parts-desk`, declared on the page as `host:cnc-parts-desk`). It runs the
 - Releasing needs an effective VIN later than the current released revision's; the old one becomes superseded and
   stays in effect for earlier VINs (`parts.cnc_revisions_for_vin(vin)`).
 - Only drafts can be edited. New parts start as draft revision A.
+- "Delete a draft" (`delete_draft`) removes a draft made by mistake, plus any Part Revision record linked only to it,
+  and the part when that was its only revision. Released, superseded or retired revisions are never deleted (retire instead).
 - Part numbers split into base + revision letter, with or without a letter prefix (01201B, F84A = F84 rev A;
   migration 058). Kept whole where letters are different parts: F1A/F1B, F51A/F51B, F116A/F116B, and F65A (F65 is
   another part).
