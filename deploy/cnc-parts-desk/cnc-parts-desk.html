@@ -1,4 +1,5 @@
 <title>CNC Parts Desk</title>
+<meta name="claude:search" content="A register of CNC parts: each part, its revisions, the VIN each revision applies from, the sheets it is cut on, and its change history. People look up parts, ask Claude questions about them, and the owner sends changes such as new revisions and releases. A list on the left opens a revision sheet on the right, with change requests in a second tab. Also known as a part revision tracker or parts database.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
@@ -504,7 +505,7 @@ function validate(r, part) {
     if (!["new_part_number", "part_name", "material_name", "quantity_on_sheet", "effective_from_vin"].some(k => r[k])) return "Fill in the value that's wrong: the right part number, name, material, qty or VIN.";
     if (r.new_part_number && !/^[A-Z0-9-]+$/.test(r.new_part_number)) return "The part number can only have letters, digits or dashes.";
     if (r.new_part_number && state.parts.some(p => p.revisions.some(x => x.part_number === r.new_part_number))) return `${r.new_part_number} already exists.`;
-    if (r.effective_from_vin && !/^d+$/.test(r.effective_from_vin)) return "VIN must be a number.";
+    if (r.effective_from_vin && !/^\d+$/.test(r.effective_from_vin)) return "VIN must be a number.";
   }
   if (r.type === "delete_draft") {
     const rev = part.revisions.find(x => x.part_number === r.part_number);
@@ -611,7 +612,7 @@ const findBase = value => {
   const q = String(value || "").trim().toUpperCase();
   return state.parts.find(p => p.part_base.toUpperCase() === q)
     || state.parts.find(p => p.revisions.some(r => r.part_number.toUpperCase() === q))
-    || state.parts.find(p => /^[A-Z]*[0-9]+[A-Z]$/.test(q) && p.part_base === q.slice(0, -1));
+    || state.parts.find(p => /^[A-Z]*[0-9]+[A-Z]{1,2}$/.test(q) && p.part_base === q.slice(0, -1));
 };
 const revisionForVin = (part, vin) => part.revisions
   .filter(r => (r.status === "released" || r.status === "superseded") && (r.effective_from_vin ?? 0) <= vin)
@@ -700,7 +701,7 @@ function renderAnswer(text) {
   const el = $("ask-answer");
   el.hidden = false;
   const known = new Set(state.parts.flatMap(p => [p.part_base, ...p.revisions.map(r => r.part_number)]));
-  el.innerHTML = esc(text).replace(/\b([0-9]{4,6}[A-Z]?)\b/g, m => {
+  el.innerHTML = esc(text).replace(/\b([0-9]{4,6}[A-Z]{0,2})\b/g, m => {
     const p = known.has(m) ? findBase(m) : null;
     return p ? `<button type="button" class="pn-link" data-goto="${esc(p.part_base)}">${m}</button>` : m;
   });

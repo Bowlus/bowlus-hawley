@@ -59,7 +59,9 @@ as `cnc-parts-desk`, declared on the page as `host:cnc-parts-desk`). It runs the
   and the part when that was its only revision. Released, superseded or retired revisions are never deleted (retire instead).
 - Part numbers split into base + revision letter, with or without a letter prefix (01201B, F84A = F84 rev A;
   migration 058). Kept whole where letters are different parts: F1A/F1B, F51A/F51B, F116A/F116B, and F65A (F65 is
-  another part).
+  another part). A new revision of one of these goes to "Needs Claude", because the next number isn't clear.
+- Two-letter numbers split before the last letter (migration 061): 24604BE is part 24604B, revision E, so the next one is
+  24604BF. The first letter stays in the base, so releasing 24604BF supersedes 24604BE and leaves 24604AG alone.
 - "Correct a mistake" (`correct`) is the exception: it fixes a wrong part number (`new_part_number`), name, material,
   qty or VIN on any revision in place, without making a new revision. The history trigger keeps the old values.
 - Part Revision records (PR-n, migration 057) live in `parts.engineering_changes` (seeded once from the Airtable archive) and link to revisions

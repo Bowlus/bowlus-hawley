@@ -210,6 +210,35 @@ test("migration 058 splits letter-prefixed part numbers into base + letter, but 
   assert.ok((await rows(db, "select 1 from parts.cnc_part_history where changed_by = 'migration 058 split letter-prefixed part numbers'")).length >= 3);
 });
 
+test("migration 061 splits two-letter part numbers so the next revision moves the last letter", async () => {
+  const { applyRequest, exportParts } = await import("../../../scripts/cnc-parts-desk.mjs");
+  const db = await database([
+    ["r1", "24604BE", "Middle B Panel Port", false, ["sh1"]], ["r2", "24604AG", "Middle B Panel Port"], ["r3", "24604BF", "Middle B Panel Port"],
+    ["r4", "24605BD", "Middle C Panel"], ["r5", "30001AB", "Left"], ["r6", "30001AC", "Right"], ["r7", "F1B", "Interior Wall Port"], ["r8", "01201A", "Floor"]
+  ]);
+  await db.exec("update parts.cnc_part_revisions set status = 'draft' where part_number = '24604BF'");
+  await db.exec(await sql("migrations/061_cnc_part_two_letter_split.sql"));
+  const revs = await rows(db, "select part_base, revision, part_number, status, cnc_sheet_record_ids from parts.cnc_part_revisions order by part_number");
+  assert.deepEqual(revs.map(r => [r.part_base, r.revision, r.status]), [
+    ["01201", "A", "released"], ["24604A", "G", "released"], ["24604B", "E", "released"], ["24604B", "F", "draft"], ["24605B", "D", "released"],
+    ["30001AB", "", "released"], ["30001AC", "", "released"], ["F1B", "", "released"]
+  ]);
+  assert.deepEqual(revs.find(r => r.part_number === "24604BE").cnc_sheet_record_ids, ["sh1"]);
+  assert.equal((await rows(db, "select 1 from parts.cnc_parts where part_base in ('24604BE', '24604BF', '24604AG', '24605BD')")).length, 0);
+
+  const base = { id: "r9", requestedByEmail: "jacob@bowlus.com", change_reason: "View port added" };
+  assert.match(await applyRequest(db, { ...base, type: "new_revision", part_base: "24605B" }), /Created draft revision 24605BE from 24605BD/);
+  await applyRequest(db, { ...base, type: "release", part_number: "24604BF", effective_from_vin: "338" });
+  const after = await rows(db, "select part_number, status from parts.cnc_part_revisions where part_number like '24604%' order by 1");
+  assert.deepEqual(after.map(r => [r.part_number, r.status]), [["24604AG", "released"], ["24604BE", "superseded"], ["24604BF", "released"]]);
+  await assert.rejects(applyRequest(db, { ...base, type: "new_revision", part_base: "F1B" }), /next number isn't clear/);
+
+  // The earlier history of 24604BF (stored under its old base) still shows on the part, without the migration's own rows.
+  const { history } = await exportParts(db, ["24604B"]);
+  assert.ok(history.some(h => h.old_row?.part_base === "24604BF" && h.new_row?.status === "draft"));
+  assert.ok(history.every(h => !h.changed_by.startsWith("migration ")));
+});
+
 async function databaseWithEcos(parts, ecos) {
   const db = new PGlite();
   await db.exec("create role bowlus_app; create role bowlus_sync; create role bowlus_readonly; create schema hb; create schema raw; create schema reporting;");
