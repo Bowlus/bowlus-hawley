@@ -1,5 +1,22 @@
 # CNC Parts Desk
 
+## The CNC Parts page in Hawley (/parts)
+
+The place to change parts: `/parts` on Hawley's site, linked from Admin. It works in any browser and saves straight to
+the `parts` schema, with no queue. Everyone who can sign in to Hawley can look parts up. Only the parts editor can change
+them: the login in `HAWLEY_PARTS_EDITOR_EMAILS` (default: Jacob's Hawley login, `HAWLEY_JACOB_R_EMAIL`). Being an admin is
+not enough, and the server checks it on every save.
+
+- Server: `apps/hawley-worker-page/parts-desk.js`; page: `public/parts.html|js|css` (bump `?v=` in parts.html on changes).
+- The rules below live in `apps/postgres-sync/src/cnc-parts.js`, shared with the desk script.
+- New revision: with a first VIN it is released in the same step, without one it is saved as a draft. A Part Revision
+  record (PR-n) is made automatically.
+
+The claude.ai page described next still works, and is where "Ask Claude" lives. Its data is a snapshot, so changes made
+on /parts show there only after the next export and publish.
+
+## The claude.ai page
+
 A claude.ai page for the whole Bowlus Claude workspace: https://claude.ai/artifact/3hfHKVb52qSRrxvc3kQZRg
 (source: `deploy/cnc-parts-desk/cnc-parts-desk.html`). It shows every CNC part, its revisions, the VIN each
 revision applies from, the CNC sheets it is cut on, its Part Revision records (PR-n: everyday CAD/part change notes, deliberately not called ECOs, which is a separate formal process), and its change history.
