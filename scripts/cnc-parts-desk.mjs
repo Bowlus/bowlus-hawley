@@ -134,6 +134,10 @@ async function applyChange(client, request, reason, actor) {
       if (!part) fail(`No part ${base} in Hawley.`);
       const { rows: revisions } = await client.query("select * from parts.cnc_part_revisions where part_base = $1 order by revision", [base]);
       const lettered = revisions.map(row => row.revision).filter(rev => /^[A-Z]$/.test(rev));
+      if (!lettered.length && !text(request.revision) && revisions.length && /[A-Z]$/.test(base)) {
+        // The letters are part of the number itself (F1B, F51A), so adding another one would make a wrong number (F1BA).
+        fail(`${base} is stored as a whole number with no revision letter, so the next number isn't clear. Tell Claude what the new part number should be.`);
+      }
       const next = lettered.length ? String.fromCharCode(lettered.at(-1).charCodeAt(0) + 1) : "A";
       const revision = text(request.revision).toUpperCase() || next;
       if (!text(request.revision) && !/^[A-Z]$/.test(next)) fail(`${base} has used every letter up to Z.`);
@@ -259,10 +263,12 @@ export async function exportSnapshot(client) {
   );
   const { rows: history } = await client.query(
     `select h.history_id, h.table_name, h.row_key, h.operation, h.changed_fields, h.changed_by, h.changed_at,
-            coalesce(h.new_row, h.old_row) ->> 'part_base' as part_base, coalesce(h.new_row, h.old_row) ->> 'part_number' as part_number,
+            coalesce(r.part_base, coalesce(h.new_row, h.old_row) ->> 'part_base') as part_base, coalesce(h.new_row, h.old_row) ->> 'part_number' as part_number,
             h.old_row, h.new_row
        from parts.cnc_part_history h
-      where h.changed_by not like 'migration 05%'
+       -- A revision's history follows it when its part number is split or corrected.
+       left join parts.cnc_part_revisions r on h.table_name = 'cnc_part_revisions' and r.revision_id::text = coalesce(h.new_row, h.old_row) ->> 'revision_id'
+      where h.changed_by not like 'migration %'
       order by h.history_id desc limit 2000`
   );
   const { rows: links } = await client.query("select revision_id, eco_id, link_source from parts.cnc_part_revision_changes");
