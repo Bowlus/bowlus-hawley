@@ -12,6 +12,7 @@ import { HB_BUILD_LOCK_KEY, HB_BUILD_LOCK_NAMESPACE } from "../postgres-sync/src
 import { listTemplates, saveTemplateVersion, templateDetail, templateEditorOptions } from "../postgres-sync/src/template-editor.js";
 import { parseTrialEmails } from "../postgres-sync/src/team-tasks.js";
 import { cycleOrder, fabricationReleasePlan, framesGateStatus, releasePlan, stageProjectName } from "./phase-release.js";
+import { applyPartsChange, isPartsEditor, partDetailPayload, partsListPayload } from "./parts-desk.js";
 import { HANDOFF_ISSUES, checkDeliver, checkPack, checkReceive, handoffLabel, summarizeLines } from "./handoffs.js";
 import { ASANA_CYCLE_FIELD_GID, addCycleOptions, pushCycleField } from "./asana-cycle-push.js";
 import { buildCyclePreview, cyclePlannerOverview, pendingAsanaPushes, productionScheduleRows, publishCyclePlan, recordAsanaPushResults } from "./cycle-planner.js";
@@ -141,6 +142,8 @@ const APP_AUTH_PERSISTENT_SESSIONS = booleanEnv("HAWLEY_AUTH_PERSISTENT_SESSIONS
 const APP_AUTH_PERSISTENT_SESSION_DAYS = Math.max(1, Number(process.env.HAWLEY_AUTH_PERSISTENT_SESSION_DAYS || 400));
 const APP_AUTH_MANAGER_EMAILS = new Set(envList(process.env.HAWLEY_AUTH_MANAGER_EMAILS).map(normalizeEmail).filter(Boolean));
 const APP_AUTH_ADMIN_EMAILS = new Set(envList(process.env.HAWLEY_AUTH_ADMIN_EMAILS).map(normalizeEmail).filter(Boolean));
+// Who can change CNC parts on /parts. Everyone else signed in can only look; being an admin isn't enough.
+const PARTS_EDITOR_EMAILS = new Set(envList(process.env.HAWLEY_PARTS_EDITOR_EMAILS || JACOB_R_WORKER_EMAIL).map(normalizeEmail).filter(Boolean));
 const SHOP_TIME_ZONE = "America/Los_Angeles";
 const SHOP_WORK_START = "07:00";
 const SHOP_WORK_END = "15:30";
@@ -12516,6 +12519,31 @@ async function handleAdminTemplateDetail(req, url) {
   return templateDetail(pool, String(url.searchParams.get("id") || ""));
 }
 
+async function handlePartsRead(req, url) {
+  const actor = APP_AUTH_ACTIVE ? await requireAuthActor(req) : null;
+  const base = url.searchParams.get("part");
+  const payload = base ? await partDetailPayload(pool, base) : await partsListPayload(pool);
+  return { ok: true, canEdit: isPartsEditor(actor, PARTS_EDITOR_EMAILS), user: actor?.displayName || "", ...payload };
+}
+
+async function handlePartsChange(req) {
+  const actor = APP_AUTH_ACTIVE ? await requireAuthActor(req) : null;
+  const body = await readJsonBody(req);
+  const client = await writePool.connect();
+  try {
+    await client.query("begin");
+    const result = await applyPartsChange(client, body, actor, PARTS_EDITOR_EMAILS);
+    await client.query("commit");
+    console.log("[hawley-parts]", JSON.stringify({ action: body.action, summary: result.summary }));
+    return { ok: true, ...result };
+  } catch (error) {
+    await client.query("rollback").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function handleAdminTemplateSave(req) {
   const actor = APP_AUTH_ACTIVE ? await requireAuthActor(req) : null;
   requireAdminActor(actor);
@@ -14742,6 +14770,7 @@ async function serveStatic(req, res, url) {
   const requested =
     url.pathname === "/" ? "index.html" :
     url.pathname === "/admin" || url.pathname === "/admin/" ? "admin.html" :
+    url.pathname === "/parts" || url.pathname === "/parts/" ? "parts.html" :
     url.pathname.replace(/^\/+/, "");
   const resolved = path.resolve(staticDir, requested);
   const relativePath = path.relative(staticDir, resolved);
@@ -14805,6 +14834,16 @@ const server = http.createServer(async (req, res) => {
       const authActor = APP_AUTH_ACTIVE ? await requireAuthActor(req) : null;
       requireManagerActor(authActor);
       sendJson(res, 200, await syncStatusPayload());
+      return;
+    }
+
+    if (url.pathname === "/api/parts" && req.method === "GET") {
+      sendJson(res, 200, await handlePartsRead(req, url));
+      return;
+    }
+
+    if (url.pathname === "/api/parts/change" && req.method === "POST") {
+      sendJson(res, 200, await handlePartsChange(req));
       return;
     }
 

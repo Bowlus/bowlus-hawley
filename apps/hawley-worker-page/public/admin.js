@@ -670,6 +670,7 @@
         <div class="top-actions">
           <a class="btn ghost" href="/">Live app</a>
           <a class="btn ghost" href="/beta.html">Reporting</a>
+          <a class="btn ghost" href="/parts">CNC Parts</a>
           <button class="btn primary" type="button" data-action="reload">Reload</button>
           ${accountBadge}
         </div>
