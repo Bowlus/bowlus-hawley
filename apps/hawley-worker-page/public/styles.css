@@ -2065,6 +2065,40 @@ button {
   font-weight: 650;
 }
 
+.chip.quantity-chip {
+  background: var(--primary);
+  color: white;
+  font-size: 15px;
+}
+
+.admin-shell .chip.quantity-chip {
+  color: #07110c;
+}
+
+.task-comments {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-left: 4px solid var(--yellow);
+  border-radius: 7px;
+  background: var(--yellow-soft);
+}
+
+.task-comment-meta {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.task-comment p {
+  margin: 2px 0 0;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
 .task-note {
   margin: 11px 0 0;
   color: var(--muted);

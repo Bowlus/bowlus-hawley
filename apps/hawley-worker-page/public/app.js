@@ -1840,6 +1840,38 @@
     `;
   }
 
+  // Fabrication quantities are sets to make. Elsewhere a quantity of 1 is the norm and says nothing.
+  function renderQuantityChip(task) {
+    const quantity = Number(task.quantity || 0);
+    if (quantity <= 0 || (quantity === 1 && !task.isFabrication)) return "";
+    const unit = task.isFabrication ? (quantity === 1 ? " set" : " sets") : "";
+    return `<span class="chip quantity-chip">Qty ${escapeHtml(quantity)}${unit}</span>`;
+  }
+
+  function renderTaskComments(task) {
+    const comments = Array.isArray(task.comments) ? task.comments : [];
+    if (!comments.length) {
+      return task.commentsUnavailable ? `<p class="task-note">Asana comments could not be loaded. Retrying automatically.</p>` : "";
+    }
+    return `
+      <section class="task-comments" aria-label="Comments from Asana">
+        <div class="task-resource-heading">Comments from Asana</div>
+        ${comments.map((comment) => `
+          <div class="task-comment">
+            <div class="task-comment-meta"><strong>${escapeHtml(comment.author)}</strong> ${escapeHtml(formatCommentTime(comment.createdAt))}</div>
+            <p>${escapeHtml(comment.text)}</p>
+          </div>
+        `).join("")}
+      </section>
+    `;
+  }
+
+  function formatCommentTime(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  }
+
   function renderTaskCard(task, locked, canControl = locked) {
     const busy = state.actionTaskId === task.id;
     const sopUrl = safeExternalUrl(task.sopUrl);
@@ -1900,6 +1932,7 @@
         <div>
           <h3 class="task-title">${escapeHtml(task.title)}</h3>
           <div class="task-meta">
+            ${renderQuantityChip(task)}
             <span class="chip blue">${escapeHtml(task.cycle || "Cycle")}</span>
             ${task.carriedOver ? `<span class="chip yellow" title="Unfinished work assigned on an earlier day remains available today.">Carryover</span>` : ""}
             ${locked || isHelper ? "" : `<span class="chip">${formatHours(task.assignedHours)}</span>`}
@@ -1917,6 +1950,7 @@
             ${task.vin ? `<span class="chip">VIN ${escapeHtml(task.vin)}</span>` : ""}
             <span class="status-pill${task.completed ? " done" : ""}">${task.completed ? "Done" : "Open"}</span>
           </div>
+          ${renderTaskComments(task)}
           ${renderTaskResources(task)}
           ${
             canControl

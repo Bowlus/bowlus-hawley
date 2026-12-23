@@ -14,6 +14,7 @@ import { parseTrialEmails } from "../postgres-sync/src/team-tasks.js";
 import { cycleOrder, fabricationReleasePlan, framesGateStatus, releasePlan, stageProjectName } from "./phase-release.js";
 import { applyPartsChange, isPartsEditor, partDetailPayload, partsListPayload } from "./parts-desk.js";
 import { HANDOFF_ISSUES, checkDeliver, checkPack, checkReceive, handoffLabel, summarizeLines } from "./handoffs.js";
+import { createTaskCommentCache } from "./task-comments.js";
 import { ASANA_CYCLE_FIELD_GID, addCycleOptions, pushCycleField } from "./asana-cycle-push.js";
 import { buildCyclePreview, cyclePlannerOverview, pendingAsanaPushes, productionScheduleRows, publishCyclePlan, recordAsanaPushResults } from "./cycle-planner.js";
 import { getDatabaseConfig } from "../postgres-sync/src/config.js";
@@ -2115,6 +2116,8 @@ function taskFromRow(row) {
     workAreaKey: row.inferred_work_area_key || "",
     cycle: formatCycleName(row.cycle_name),
     vin: row.vin || "",
+    quantity: Number(row.quantity) || null,
+    isFabrication: /^fabrication\b/i.test(String(row.asana_portfolio_name || "").trim()),
     assignedHours: round(estimatedHours),
     targetHours: round(estimatedHours),
     estimatedHours: round(estimatedHours),
@@ -3442,6 +3445,7 @@ async function workerAssignments(date) {
         task_instance.asana_portfolio_name,
         task_instance.asana_project_name,
         task_instance.task_type,
+        task_instance.quantity,
         task_instance.is_carryover,
         template.required_skill_level as resolved_required_skill_level,
         coalesce(template.has_bending, false) as has_bending,
@@ -4410,6 +4414,7 @@ async function dailyAssignmentsPayload(url, authActor = null) {
   await ensureAutomaticBendingStudies(allWorkers, date);
   await attachWorkerTaskTimeStudies(workers, date);
   const cncMachine = await attachCncMachineRunData(workers, date);
+  await attachTaskComments(workers, { refresh: Boolean(employee) && date === todayIso() });
   const managerLineOverview = employee
     ? null
     : lineOverview
@@ -5593,6 +5598,37 @@ async function createAsanaStory(token, taskId, text) {
     method: "POST",
     body: JSON.stringify({ data: { text } })
   });
+}
+
+async function asanaTaskStories(taskGid) {
+  const stories = [];
+  let offset = "";
+  do {
+    const url = new URL(`https://app.asana.com/api/1.0/tasks/${taskGid}/stories`);
+    url.searchParams.set("opt_fields", "resource_subtype,text,html_text,created_at,created_by.name");
+    url.searchParams.set("limit", "100");
+    if (offset) url.searchParams.set("offset", offset);
+    const page = await asanaJson(process.env.ASANA_PAT, url, { signal: AbortSignal.timeout(10000) });
+    stories.push(...(page.data || []));
+    offset = page.next_page?.offset || "";
+  } while (offset);
+  return stories;
+}
+
+const taskComments = createTaskCommentCache({
+  fetchStories: asanaTaskStories,
+  onError: (error, taskGid) => console.warn(`Asana comments for task ${taskGid} could not be read: ${error.message}`)
+});
+
+// Only a worker's own page asks Asana for comments. The all-worker manager page shows what is already cached.
+async function attachTaskComments(workers, { refresh }) {
+  const tasks = workers.flatMap(worker => worker.tasks || []).filter(task => task.asanaTaskGid && !task.completed);
+  if (refresh && process.env.ASANA_PAT) await taskComments.refresh(tasks.map(task => String(task.asanaTaskGid)), 1500);
+  for (const task of tasks) {
+    const { comments, unavailable } = taskComments.read(String(task.asanaTaskGid));
+    task.comments = comments;
+    task.commentsUnavailable = unavailable;
+  }
 }
 
 function formatTimerMinutes(minutes) {

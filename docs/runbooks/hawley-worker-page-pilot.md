@@ -259,6 +259,17 @@ The browser assets in `apps/hawley-worker-page/public` are intentionally copied
 from the current Shop Ops `apps/daily-worker-app` UI so the pilot looks and
 behaves like the existing worker page while the backend reads Hawley/Postgres.
 
+### Quantity and Asana comments
+
+Task cards show the task's Asana `Quantity` (from `hb.rev1_task_instances`), as
+sets on Fabrication tasks and only when it is more than 1 elsewhere.
+
+Open task cards also show the five newest Asana comments that contain the tag
+`@tech` (or `@techs`), typed anywhere in the comment. Untagged comments, including Hawley's
+own timer notes, stay in Asana. They are read live with `ASANA_PAT` when a worker's own page loads the
+current day, held in memory for two minutes, and never stored in Postgres.
+The tag is plain text, not an Asana user, and is set in `task-comments.js`.
+
 ## Commands
 
 Apply database migrations/views first:
