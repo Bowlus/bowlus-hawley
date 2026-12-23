@@ -8,6 +8,9 @@
 // Same normalization in SQL and JS: trimmed, lower case, single spaces.
 export const NORMALIZED_NAME_SQL = "lower(regexp_replace(trim(coalesce(%s, '')), '\\s+', ' ', 'g'))";
 export const normalizeTaskName = name => String(name || "").trim().replace(/\s+/g, " ").toLowerCase();
+// Service work on finished trailers never links to production templates, so it stays out of average task times and the
+// unmapped-task review.
+const NOT_SERVICE_SQL = "coalesce(t.asana_portfolio_name, '') !~* '^\\s*service\\M'";
 const normalized = column => NORMALIZED_NAME_SQL.replace("%s", column);
 
 export async function linkTaskOccurrences(client) {
@@ -17,7 +20,7 @@ export async function linkTaskOccurrences(client) {
              coalesce(t.vin::text, case when t.asana_portfolio_name ilike 'VINs%' then substring(t.asana_project_name from '^\\s*(\\d{2,4})\\M') end) as vin_text,
              t.line_schedule_record_id, t.cycle_record_id, coalesce(t.task_completed, false) as completed
         from hb.rev1_task_instances t
-       where t.occurrence_id is null
+       where t.occurrence_id is null and ${NOT_SERVICE_SQL}
     ), resolved as (
       select b.*, coalesce(d.task_definition_id, rp.task_definition_id, ra.task_definition_id) as task_definition_id
         from base b
@@ -253,7 +256,8 @@ export async function taskTimeCoverage(db) {
     `select count(*) filter (where coalesce(task_completed, false) and coalesce(actual_time_seconds, 0) > 0)::int as timed_tasks,
             count(*) filter (where coalesce(task_completed, false) and coalesce(actual_time_seconds, 0) > 0 and occurrence_id is not null)::int as timed_linked,
             count(*) filter (where occurrence_id is null)::int as unlinked_tasks
-       from hb.rev1_task_instances`
+       from hb.rev1_task_instances t
+      where ${NOT_SERVICE_SQL}`
   );
   const phases = await db.query(`select distinct phase_name from hb.task_definition_versions where phase_name is not null order by phase_name`);
   return { ...result.rows[0], phases: phases.rows.map(row => row.phase_name) };
@@ -268,7 +272,7 @@ export async function taskMappingGroups(db, { search = "", limit = 200 } = {}) {
               coalesce(t.actual_time_seconds, 0) > 0 and coalesce(t.task_completed, false) as timed,
               t.asana_project_name, coalesce(t.asana_portfolio_name, '') as portfolio, t.completed_on
          from hb.rev1_task_instances t
-        where t.occurrence_id is null
+        where t.occurrence_id is null and ${NOT_SERVICE_SQL}
      ), g as materialized (
        select norm_name, phase, min(task_name) as task_name, count(*)::int as tasks, count(*) filter (where timed)::int as timed_tasks,
               array_agg(distinct portfolio) as portfolios, (array_agg(distinct asana_project_name))[1:3] as projects,
@@ -299,7 +303,7 @@ export async function taskMappingGroups(db, { search = "", limit = 200 } = {}) {
   );
   const totals = await db.query(
     `select count(*)::int as unlinked, count(*) filter (where coalesce(actual_time_seconds, 0) > 0 and coalesce(task_completed, false))::int as unlinked_timed
-       from hb.rev1_task_instances where occurrence_id is null`
+       from hb.rev1_task_instances t where occurrence_id is null and ${NOT_SERVICE_SQL}`
   );
   const definitions = await db.query(
     `select distinct on (v.task_definition_id) v.task_definition_id as "taskDefinitionId", v.task_name as "taskName", v.phase_name as "phaseName"

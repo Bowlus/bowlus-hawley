@@ -51,12 +51,29 @@ const PORTFOLIOS = Object.freeze({
     // Unlike the production sources, Engineering Changes is one Asana project,
     // not an Asana portfolio. Treat it as a direct project scope.
     scopeType: "project"
+  },
+  // Service, repair and CPO work on finished trailers: shown to its assigned workers, kept out of production load and
+  // average task times (build-hb.js, task-occurrences.js). Add next year's portfolio here when it is created.
+  service2026: {
+    gid: process.env.HAWLEY_ASANA_SERVICE_2026_PORTFOLIO_GID || "1216220166218947",
+    expectedName: "Service - 2026",
+    taskType: "Service Project",
+    fullSubtaskTree: true,
+    // Not shared with Hawley's Asana login: skip it with a warning rather than fail the production refresh.
+    optional: true
+  },
+  service2027: {
+    gid: process.env.HAWLEY_ASANA_SERVICE_2027_PORTFOLIO_GID || "1221097209131909",
+    expectedName: "Service - 2027",
+    taskType: "Service Project",
+    fullSubtaskTree: true,
+    optional: true
   }
 });
 
 const PORTFOLIO_ALIASES = Object.freeze({
-  both: ["fabrication", "frames", "cnc", "vin", "vin2025", "engineeringChanges"],
-  all: ["fabrication", "frames", "cnc", "vin", "vin2025", "engineeringChanges"],
+  both: ["fabrication", "frames", "cnc", "vin", "vin2025", "engineeringChanges", "service2026", "service2027"],
+  all: ["fabrication", "frames", "cnc", "vin", "vin2025", "engineeringChanges", "service2026", "service2027"],
   cycle: ["fabrication"],
   fabrication: ["fabrication"],
   fab: ["fabrication"],
@@ -72,7 +89,10 @@ const PORTFOLIO_ALIASES = Object.freeze({
   engineering: ["engineeringChanges"],
   engineeringchanges: ["engineeringChanges"],
   engineering_changes: ["engineeringChanges"],
-  eco: ["engineeringChanges"]
+  eco: ["engineeringChanges"],
+  service: ["service2026", "service2027"],
+  service2026: ["service2026"],
+  service2027: ["service2027"]
 });
 
 const PROJECT_OPT_FIELDS = [
@@ -170,7 +190,7 @@ function parseArgs(argv) {
         "Usage: npm run pg:pull:asana -- [options]",
         "",
         "Options:",
-        "  --portfolio both|fabrication|cycle|frames|cnc|vin|vin2025|engineering",
+        "  --portfolio both|fabrication|cycle|frames|cnc|vin|vin2025|engineering|service|service2026|service2027",
         "  --project GID          Pull one project under the selected portfolio context.",
         "  --limit-projects N     Limit project count for testing.",
         "  --skip-subtasks        Pull top-level project tasks only.",
@@ -184,7 +204,7 @@ function parseArgs(argv) {
   }
 
   if (!PORTFOLIO_ALIASES[args.portfolio]) {
-    throw new Error("--portfolio must be both, fabrication, cycle, frames, cnc, vin, vin2025, or engineering.");
+    throw new Error("--portfolio must be both, fabrication, cycle, frames, cnc, vin, vin2025, engineering, service, service2026, or service2027.");
   }
   if (args.projectGid && args.limitProjects > 0) {
     throw new Error("--project and --limit-projects cannot be combined.");
@@ -725,6 +745,7 @@ async function main() {
     subtaskDepth: args.subtaskDepth,
     completedSince: args.completedSince,
     portfolios: [],
+    skippedPortfolios: [],
     projects: 0,
     taskRowsFetched: 0,
     distinctTasks: 0,
@@ -742,9 +763,17 @@ async function main() {
     for (const key of selectedPortfolioKeys(args)) {
       const config = PORTFOLIOS[key];
       const directProjectScope = config.scopeType === "project";
-      const portfolio = directProjectScope
-        ? { gid: config.gid, name: config.expectedName }
-        : await asana.getPortfolio(config.gid);
+      let portfolio;
+      try {
+        portfolio = directProjectScope
+          ? { gid: config.gid, name: config.expectedName }
+          : await asana.getPortfolio(config.gid);
+      } catch (error) {
+        if (!config.optional || ![403, 404].includes(error.status)) throw error;
+        console.warn(`Skipping Asana portfolio ${config.expectedName} (${config.gid}): Hawley's Asana login cannot open it.`);
+        summary.skippedPortfolios.push(config.expectedName);
+        continue;
+      }
       await upsertPortfolio(client, portfolio);
       summary.recordsRead += 1;
       summary.recordsWritten += 1;

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import pg from "pg";
 import { getDatabaseConfig } from "./config.js";
+import { portfolioScopeForProject, recrawlScope } from "./asana-scope.js";
 
 const { Client } = pg;
 
@@ -709,16 +710,6 @@ function runFullAsanaRecrawl(scopedPortfolio = "") {
   });
 }
 
-function portfolioScopeForProject(project) {
-  const portfolioName = String(project.portfolio_name || "").trim().toLowerCase();
-  if (portfolioName.includes("engineering")) return "engineering";
-  if (portfolioName.includes("vin") && portfolioName.includes("2025")) return "vin2025";
-  if (portfolioName.includes("vin")) return "vin";
-  if (portfolioName.includes("frame")) return "frames";
-  if (portfolioName.includes("cnc")) return "cnc";
-  return "fabrication";
-}
-
 function runProjectRecrawl(project) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [
@@ -773,14 +764,10 @@ async function pollOnce(args) {
     const recrawlProjects = args.initOnly ? [] : await projectsNeedingFullRecrawl(client, projects);
     if (recrawlProjects.length) {
       summary.fullRecrawlProjects = recrawlProjects.length;
-      // Engineering Changes is a direct, independent project scope. Its first
-      // event cursor should seed only that project, not trigger an expensive
-      // recrawl of every VIN/Fabrication project and delay normal freshness.
-      const engineeringOnly = recrawlProjects.every(project =>
-        String(project.portfolio_name || "").trim().toLowerCase() === "engineering changes"
-      );
+      // A first event cursor for Engineering Changes or service work seeds only that source, not an expensive
+      // recrawl of every VIN/Fabrication project that would delay normal freshness.
       await client.end();
-      await runFullAsanaRecrawl(engineeringOnly ? "engineering" : "");
+      await runFullAsanaRecrawl(recrawlScope(recrawlProjects));
       summary.fullRecrawlCompleted = true;
       client = new Client(getDatabaseConfig({ useSyncUrl: true }));
       await client.connect();

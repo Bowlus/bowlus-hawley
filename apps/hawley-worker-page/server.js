@@ -14471,6 +14471,20 @@ async function refreshVin2025PortfolioScope() {
   }
 }
 
+// Mirrors the Service portfolios once after the deploy that adds them; the event watcher and nightly refresh take over.
+async function refreshServicePortfolioScope() {
+  if (!process.env.ASANA_PAT || !syncDatabaseConfigured()) return;
+  try {
+    const existing = await writePool.query("select 1 from raw.asana_portfolio_projects where portfolio_name ilike 'Service%' limit 1");
+    if (existing.rows.length) return;
+    await runAsanaScopeMirrorSync("service");
+    await runAdminProjectDownstreamRebuild();
+    console.log("[hawley-service] initial mirror and read-model rebuild completed.");
+  } catch (error) {
+    console.error(`[hawley-service] initial mirror failed; nightly refresh will retry: ${error.message || String(error)}`);
+  }
+}
+
 async function registerUnmirroredAdminProjects() {
   const result = await writePool.query(`
     select run.project_creation_run_id, run.project_type, run.project_name, run.asana_project_gid
@@ -15313,10 +15327,11 @@ async function startServer() {
     // it once after deploy; the normal one-minute event watcher takes over
     // once its project row and cursor exist.
     setTimeout(() => {
-      // Keep startup imports serial. Both use the same Asana token and rebuild
+      // Keep startup imports serial. They use the same Asana token and rebuild
       // the same read model, while worker pages remain available throughout.
       refreshEngineeringChangesProjectScope()
-        .finally(() => refreshVin2025PortfolioScope());
+        .finally(() => refreshVin2025PortfolioScope())
+        .finally(() => refreshServicePortfolioScope());
     }, 1500).unref?.();
   });
 }

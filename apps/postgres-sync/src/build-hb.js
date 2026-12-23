@@ -1,6 +1,7 @@
 import { pathToFileURL } from "node:url";
 import pg from "pg";
 import { getDatabaseConfig } from "./config.js";
+import { isServicePortfolio } from "./asana-scope.js";
 import { withHbBuildTransaction } from "./hb-build-transaction.js";
 import { linkTaskOccurrences } from "./task-occurrences.js";
 import { promoteTemplateVersions } from "./template-editor.js";
@@ -1317,6 +1318,7 @@ function applyAsanaOverlay(row, asana, lookups) {
   const sourceContext = asanaSourceContext(asana);
   const isEngineeringChange = String(asana.portfolio_name || "").trim().toLowerCase() === "engineering changes"
     || String(asana.portfolio_task_type || "").trim().toLowerCase() === "engineering change";
+  const isServiceWork = isServicePortfolio(asana.portfolio_name);
   const sourceSection = sourceContext.sectionName;
   const displaySourceSection = c12C13FabSkillFallbackSection(asana, sourceContext) || sourceSection;
   const completion = resolveAsanaCompletion(asana, row.completed_on);
@@ -1356,7 +1358,9 @@ function applyAsanaOverlay(row, asana, lookups) {
     : sourceContext.framesTwoVariant
       ? `Frame-${sourceContext.framesTwoVariant}`
       : originalPhaseText;
-  const phase = findPhase(lookups, phaseText);
+  // Service work keeps its Asana section and cycle as text but never joins a production phase, which is what puts
+  // hours into phase/cycle load and worker capacity.
+  const phase = isServiceWork ? null : findPhase(lookups, phaseText);
   const assigneeName = asana.assignee_name || null;
   const assigneeEmail = asana.assignee_email || null;
   const worker = findWorker(lookups, assigneeEmail, assigneeName);
@@ -1465,6 +1469,12 @@ function applyAsanaOverlay(row, asana, lookups) {
     }
   }
 
+  if (isServiceWork) {
+    row.phase_record_id = null;
+    row.phase_cycle_bucket_key = null;
+    row.phase_cycle_key = null;
+  }
+
   row.phase_cycle_bucket_key =
     phaseCycleKey(row.phase_record_id, row.cycle_record_id) || row.phase_cycle_bucket_key;
   row.phase_cycle_key = row.phase_cycle_bucket_key || row.phase_cycle_key;
@@ -1485,7 +1495,7 @@ function applyAsanaOverlay(row, asana, lookups) {
   // Engineering Changes is worker-trackable administrative work, not
   // production work. It must never add load, capacity, or pace pressure to a
   // phase cycle merely because it has an Assigned On date.
-  row.active_in_production = isEngineeringChange
+  row.active_in_production = isEngineeringChange || isServiceWork
     ? false
     : Boolean(row.assigned_on || row.active_in_production);
   row.last_synced_at = asana.modified_at || asana.synced_at || row.last_synced_at;
