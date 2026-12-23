@@ -105,6 +105,7 @@ test("review rules map unkeyed tasks (VIN from project name, cycle buckets) and 
   await add("install shower l-track", "F", 320, "320 - Frontier", "VINs - 2025", "c11", 2000);
   await add("01-B25_B_Endless", "CNC-B", null, "Fabrication C3", "Fabrication - 2026", "c3", 900);
   await add("Fix weld per ECN 12", "B", null, "ECN 12", "Engineering Changes", null, 600);
+  await add("Install Shower L-Track", "F", 296, "296 - Sample - Dent Repair", "Service - 2026", "c10", 9000);
 
   const before = await taskMappingGroups(db);
   const shower = before.groups.find(g => g.norm_name === "install shower l-track");

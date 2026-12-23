@@ -5,6 +5,8 @@ Hawley mirrors the production Asana scope used for worker assignment tracking:
 - `Fabrication - 2026` (`1212620750946278`)
 - `VINs - 2026` (`1212620750946276`)
 - `VINs - 2025` (`1209131297411860`)
+- `Service - 2026` (`1216220166218947`)
+- `Service - 2027` (`1221097209131909`)
 
 It also mirrors the standalone `Engineering Changes` project
 (`1212721039355237`). Engineering Changes is a direct project scope rather
@@ -31,6 +33,7 @@ npm run pg:pull:asana -- --portfolio vin --skip-subtasks
 npm run pg:pull:asana -- --portfolio vin2025
 npm run pg:pull:asana -- --portfolio vins
 npm run pg:pull:asana -- --portfolio engineering
+npm run pg:pull:asana -- --portfolio service
 ```
 
 ## Mirrored Tables
@@ -59,6 +62,7 @@ The existing Shop Ops Rev1 bootstrap script maps these portfolios this way:
 - Fabrication portfolio -> `Cycle Project`
 - VINs - 2026 and VINs - 2025 portfolios -> `VIN Project`
 - Engineering Changes direct project -> `Engineering Change`
+- Service - 2026 and Service - 2027 portfolios -> `Service Project`
 
 Hawley stores that `task_type` on `raw.asana_portfolio_projects` so the later
 normalization layer can reproduce the Rev1 distinctions instead of treating all
@@ -105,6 +109,19 @@ for that date (or remains unfinished carryover).
 `vin` refreshes only VINs - 2026 for a targeted project/event refresh.
 `vin2025` refreshes only VINs - 2025, while `vins` (and the default `both`)
 refreshes both VIN portfolios.
+
+### Service tracking boundary
+
+Service, repair and CPO tasks appear on a worker's page like any other task: an
+assignee plus `Assigned On`. They are excluded from phase/cycle load, worker
+capacity, average task times and the unmapped-task review, even when the task
+has a Cycle or sits in a section named after a phase.
+
+If Hawley's Asana login cannot open a Service portfolio, the import skips it
+with a warning (`skippedPortfolios` in the run summary) instead of failing. A
+project added to a Service portfolio arrives with the nightly refresh; after
+that its changes follow the one-minute event watcher. Each new year's portfolio
+has to be added to `PORTFOLIOS` in `pull-asana.js` and to `asana-scope.js`.
 
 ## First Import Baseline
 
