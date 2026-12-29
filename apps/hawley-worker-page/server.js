@@ -12,6 +12,7 @@ import { HB_BUILD_LOCK_KEY, HB_BUILD_LOCK_NAMESPACE } from "../postgres-sync/src
 import { listTemplates, saveTemplateVersion, templateDetail, templateEditorOptions } from "../postgres-sync/src/template-editor.js";
 import { parseTrialEmails } from "../postgres-sync/src/team-tasks.js";
 import { cycleOrder, fabricationReleasePlan, framesGateStatus, releasePlan, stageProjectName } from "./phase-release.js";
+import { applyPeopleChange, peoplePayload } from "./people.js";
 import { applyPartsChange, isPartsEditor, partDetailPayload, partsListPayload } from "./parts-desk.js";
 import { HANDOFF_ISSUES, checkDeliver, checkPack, checkReceive, handoffLabel, summarizeLines } from "./handoffs.js";
 import { createTaskCommentCache } from "./task-comments.js";
@@ -12555,6 +12556,41 @@ async function handleAdminTemplateDetail(req, url) {
   return templateDetail(pool, String(url.searchParams.get("id") || ""));
 }
 
+// Emails in the server settings get their role back at every restart, so People can't change those.
+function lockedAccountRoles() {
+  return new Map([...APP_AUTH_MANAGER_EMAILS, ...APP_AUTH_ADMIN_EMAILS].map(email => [email, accountRoleForEmail(email)]));
+}
+
+// People changes who can get in, so unlike other admin pages it stays closed when account sign-in is off.
+async function requirePeopleAdmin(req) {
+  if (!APP_AUTH_ACTIVE) throw actionError("Turn on account sign-in to manage people.", 409);
+  const actor = await requireAuthActor(req);
+  requireAdminActor(actor);
+  return actor;
+}
+
+async function handleAdminPeople(req) {
+  await requirePeopleAdmin(req);
+  return { ok: true, ...(await peoplePayload(pool, lockedAccountRoles())) };
+}
+
+async function handleAdminPeopleChange(req) {
+  const actor = await requirePeopleAdmin(req);
+  const body = await readJsonBody(req);
+  const client = await writePool.connect();
+  try {
+    await client.query("begin");
+    const result = await applyPeopleChange(client, body, actor, { hashPassword, lockedRoles: lockedAccountRoles() });
+    await client.query("commit");
+    return { ok: true, ...result };
+  } catch (error) {
+    await client.query("rollback").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function handlePartsRead(req, url) {
   const actor = APP_AUTH_ACTIVE ? await requireAuthActor(req) : null;
   const base = url.searchParams.get("part");
@@ -14901,6 +14937,16 @@ const server = http.createServer(async (req, res) => {
       const authActor = APP_AUTH_ACTIVE ? await requireAuthActor(req) : null;
       requireAdminActor(authActor);
       sendJson(res, 200, await adminDashboardPayload());
+      return;
+    }
+
+    if (url.pathname === "/api/admin/people" && req.method === "GET") {
+      sendJson(res, 200, await handleAdminPeople(req));
+      return;
+    }
+
+    if (url.pathname === "/api/admin/people" && req.method === "POST") {
+      sendJson(res, 200, await handleAdminPeopleChange(req));
       return;
     }
 

@@ -37,6 +37,18 @@ Recent work moved Hawley closer to a Postgres-first shop execution system:
 - The Project Creator now supports both VIN and Fabrication project scopes,
   with preview-first behavior and a guarded Asana write path.
 
+## People
+
+Admin > People adds and changes the people in Hawley. It writes `hb.work_force` (worker list) and `core.app_users`
+(sign-ins), matched by email. Use the person's Asana email, or their Asana tasks won't reach their worker page.
+
+- Add someone with a role, department, hours per day and a temporary password. Office staff can have a sign-in only.
+- Change a role or password. A new password signs the person out everywhere.
+- Turn off access when someone leaves. They are signed out and leave the worker list; their history is kept.
+- Admins can't change their own role or turn off their own access. Emails in `HAWLEY_AUTH_ADMIN_EMAILS` or
+  `HAWLEY_AUTH_MANAGER_EMAILS` get that role back at every restart, so their role is fixed on this page.
+- Every change is recorded in `core.app_auth_events` as `admin_people_*`, with who made it. Passwords are never recorded.
+
 ## Admin Dashboard
 
 The dashboard is a Postgres-native version of the useful PLH dashboard signals.
