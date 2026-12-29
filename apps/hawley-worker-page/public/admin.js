@@ -68,6 +68,14 @@
     handoffsMessage: "",
     handoffsFilters: { cycle: "", type: "" },
     handoffDetail: null,
+    people: null,
+    peopleLoading: false,
+    peopleSaving: false,
+    peopleMessage: "",
+    peopleError: false,
+    peopleEdit: "",
+    peopleShowOff: false,
+    peopleDraft: {},
     taskMapping: null,
     taskMappingLoading: false,
     taskMappingMessage: "",
@@ -572,6 +580,8 @@
     state.authStatus = { ...(state.authStatus || {}), accountAuth: { ...accountAuth(), authenticated: false, user: null } };
     state.dashboard = null;
     state.project = null;
+    state.people = null;
+    state.peopleDraft = {};
     state.loginPending = false;
     state.loginError = "";
     render();
@@ -665,6 +675,7 @@
           <button class="nav-tab ${state.activeView === "templates" ? "active" : ""}" type="button" data-view="templates">Templates</button>
           <button class="nav-tab ${state.activeView === "releases" ? "active" : ""}" type="button" data-view="releases">Releases</button>
           <button class="nav-tab ${state.activeView === "handoffs" ? "active" : ""}" type="button" data-view="handoffs">Handoffs</button>
+          <button class="nav-tab ${state.activeView === "people" ? "active" : ""}" type="button" data-view="people">People</button>
           <button class="nav-tab ${state.activeView === "project" ? "active" : ""}" type="button" data-view="project" title="Full-copy project creation. Still needed for VINs outside the release pilot until the new system is approved.">Project Creator (old)</button>
         </nav>
         <div class="top-actions">
@@ -2083,6 +2094,172 @@
     `;
   }
 
+  async function loadPeople() {
+    state.peopleLoading = true;
+    render();
+    try {
+      state.people = await fetchJson("/api/admin/people");
+    } catch (error) {
+      state.peopleMessage = error.message || "Could not load people.";
+      state.peopleError = true;
+    } finally {
+      state.peopleLoading = false;
+      render();
+    }
+  }
+
+  const PEOPLE_STATUS = { active: ["good", "Can sign in"], no_sign_in: ["warn", "No password yet"], off: ["", "Access off"] };
+  const PEOPLE_ROLES = { worker: "Worker", manager: "Manager", admin: "Admin" };
+
+  function peopleValue(field, fallback = "") {
+    return state.peopleDraft[field] ?? fallback;
+  }
+
+  function peopleInput(label, field, fallback, attributes = "") {
+    return `<label class="field"><span>${escapeHtml(label)}</span><input class="table-input" type="text" autocomplete="off" data-people-field="${escapeAttr(field)}" value="${escapeAttr(peopleValue(field, fallback))}" ${attributes} /></label>`;
+  }
+
+  function peopleSelect(label, field, fallback, options, attributes = "") {
+    const selected = peopleValue(field, fallback);
+    return `<label class="field"><span>${escapeHtml(label)}</span><select class="table-input" data-people-field="${escapeAttr(field)}" ${attributes}>${options.map(([value, name]) => `<option value="${escapeAttr(value)}" ${value === selected ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}</select></label>`;
+  }
+
+  function renderPeople() {
+    const data = state.people;
+    const message = state.peopleMessage ? `<div class="notice ${state.peopleError ? "risk" : ""}" role="status" style="margin-bottom: 12px;">${escapeHtml(state.peopleMessage)}</div>` : "";
+    if (!data) return `<section class="panel"><div class="panel-body">${message}${state.peopleLoading ? "Loading…" : "No people data."}</div></section>`;
+    const busy = state.peopleSaving ? "disabled" : "";
+    const departments = [["", "Pick one"], ...data.departments.map(name => [name, name])];
+    const roles = Object.entries(PEOPLE_ROLES);
+    const hours = data.defaultHoursPerDay ?? "";
+    const shopWork = peopleValue("add.shopWork", true);
+    const person = data.people.find(row => row.email === state.peopleEdit);
+    const shown = data.people.filter(row => state.peopleShowOff || row.status !== "off");
+    const offCount = data.people.filter(row => row.status === "off").length;
+    const list = `
+      <section class="panel">
+        <div class="panel-header"><h3 class="panel-title">People</h3><span class="pill">${escapeHtml(`${shown.length} shown`)}</span></div>
+        <div class="panel-body table-wrap">
+          <table class="table">
+            <thead><tr><th>Name</th><th>Email</th><th>Department</th><th>Hours</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead>
+            <tbody>${shown.map(row => `
+              <tr>
+                <td>${escapeHtml(row.name)}</td>
+                <td>${escapeHtml(row.email)}</td>
+                <td>${escapeHtml(row.onWorkerList ? row.department : "Sign-in only")}</td>
+                <td>${escapeHtml(row.hoursPerDay ?? "")}</td>
+                <td>${escapeHtml(PEOPLE_ROLES[row.role] || row.role)}</td>
+                <td><span class="chip ${PEOPLE_STATUS[row.status][0]}">${escapeHtml(PEOPLE_STATUS[row.status][1])}</span></td>
+                <td>${row.lastLoginAt ? escapeHtml(new Date(row.lastLoginAt).toLocaleDateString()) : "Never"}</td>
+                <td><button class="btn compact" type="button" data-action="people-edit" data-email="${escapeAttr(row.email)}" aria-label="${escapeAttr(`Change ${row.name}`)}" ${busy}>Change</button></td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
+          ${offCount ? `<div class="inline-actions" style="margin-top: 12px;"><button class="btn" type="button" data-action="people-toggle-off">${state.peopleShowOff ? "Hide" : "Show"} people with access off (${offCount})</button></div>` : ""}
+        </div>
+      </section>`;
+    const add = `
+      <section class="panel">
+        <div class="panel-header"><h3 class="panel-title">Add someone</h3></div>
+        <div class="panel-body">
+          <p class="muted">Use the same email as their Asana account, or their Asana tasks won't show in Hawley.</p>
+          <div class="cycle-plan-form">
+            ${peopleInput("Name", "add.name", "")}
+            ${peopleInput("Asana email", "add.email", "", 'inputmode="email" autocapitalize="none" spellcheck="false"')}
+            ${peopleSelect("Role", "add.role", "worker", roles)}
+            ${shopWork ? peopleSelect("Department", "add.department", "", departments) : ""}
+            ${shopWork ? peopleInput("Hours per day", "add.hoursPerDay", hours, 'inputmode="decimal"') : ""}
+            ${peopleInput(shopWork ? "Temporary password (can be set later)" : "Temporary password", "add.password", "", 'autocapitalize="none" spellcheck="false"')}
+          </div>
+          <label class="muted" style="display: block; margin: 12px 0;"><input type="checkbox" data-people-field="add.shopWork" ${shopWork ? "checked" : ""} /> Does shop work (gets a worker page and counts in shop capacity)</label>
+          <div class="inline-actions"><button class="btn primary" type="button" data-action="people-add" ${busy}>Add person</button></div>
+        </div>
+      </section>`;
+    return message + (person ? renderPersonEdit(person, departments, roles, busy) : "") + list + add;
+  }
+
+  function renderPersonEdit(person, departments, roles, busy) {
+    const self = person.email === String(currentUser()?.username || "").toLowerCase();
+    const roleNote = self ? "You can't change your own role." : person.roleLocked ? "This role is fixed in the server settings." : "";
+    const button = (action, label, style = "") => `<div class="inline-actions"><button class="btn ${style}" type="button" data-action="${action}" data-email="${escapeAttr(person.email)}" ${busy}>${escapeHtml(label)}</button></div>`;
+    return `
+      <section class="panel">
+        <div class="panel-header"><h3 class="panel-title">${escapeHtml(person.name)}</h3><button class="btn ghost" type="button" data-action="people-close">Close</button></div>
+        <div class="panel-body">
+          ${person.status === "off" ? `<p class="muted">Access is off. Their history is kept.</p>${button("people-on", "Turn access back on", "primary")}` : `
+          ${person.onWorkerList ? `<div class="cycle-plan-form" style="margin-bottom: 16px;">
+            ${peopleInput("Name", "edit.name", person.name)}
+            ${peopleSelect("Department", "edit.department", person.department, departments)}
+            ${peopleInput("Hours per day", "edit.hoursPerDay", person.hoursPerDay ?? "", 'inputmode="decimal"')}
+            ${button("people-details", "Save details")}
+          </div>` : ""}
+          <div class="cycle-plan-form" style="margin-bottom: 16px;">
+            ${peopleSelect("Role", "edit.role", person.role, roles, roleNote ? "disabled" : "")}
+            ${roleNote ? `<p class="muted">${escapeHtml(roleNote)}</p>` : button("people-role", "Save role")}
+          </div>
+          <div class="cycle-plan-form" style="margin-bottom: 16px;">
+            ${peopleInput("New temporary password", "edit.password", "", 'autocapitalize="none" spellcheck="false"')}
+            ${button("people-password", "Set password")}
+          </div>
+          ${self ? "" : button("people-off", "Turn off access")}`}
+        </div>
+      </section>`;
+  }
+
+  function clearPeopleDraft(prefix) {
+    for (const key of Object.keys(state.peopleDraft)) if (key.startsWith(prefix)) delete state.peopleDraft[key];
+  }
+
+  async function handlePeopleAction(action, email) {
+    if (action === "people-toggle-off") {
+      state.peopleShowOff = !state.peopleShowOff;
+      return render();
+    }
+    if (action === "people-edit" || action === "people-close") {
+      state.peopleEdit = action === "people-edit" ? email : "";
+      state.peopleMessage = "";
+      clearPeopleDraft("edit.");
+      render();
+      if (action === "people-edit") window.scrollTo({ top: 0 });
+      return;
+    }
+    if (state.peopleSaving) return;
+    const adding = action === "people-add";
+    const prefix = adding ? "add." : "edit.";
+    const body = { action: action.replace("people-", ""), email };
+    for (const input of root.querySelectorAll("[data-people-field]")) {
+      const field = input.dataset.peopleField;
+      if (field.startsWith(prefix)) body[field.slice(prefix.length)] = input.type === "checkbox" ? input.checked : input.value;
+    }
+    if (body.action !== "password" && !adding) delete body.password;
+    const person = state.people?.people.find(row => row.email === email);
+    const name = adding ? body.name : person?.name;
+    if (["add", "role"].includes(body.action) && body.role === "admin" && person?.role !== "admin"
+      && !window.confirm(`Make ${name || "this person"} an admin? Admins can release work, change plans and manage people.`)) return;
+    if (body.action === "off" && !window.confirm(`Turn off ${name}'s access? They are signed out everywhere and leave the worker list. Their history is kept.`)) return;
+    state.peopleSaving = true;
+    render();
+    try {
+      const result = await postJson("/api/admin/people", body);
+      state.peopleMessage = result.message;
+      state.peopleError = false;
+      if (adding) clearPeopleDraft("add.");
+      else if (body.action === "password") delete state.peopleDraft["edit.password"];
+      else clearPeopleDraft("edit.");
+      if (["off", "on"].includes(body.action)) state.peopleEdit = "";
+      // Setting your own password signs you out too, so go back to the sign-in form.
+      if (body.action === "password" && email === String(currentUser()?.username || "").toLowerCase()) await loadAuth();
+    } catch (error) {
+      state.peopleMessage = error.message || "Could not save the change.";
+      state.peopleError = true;
+    } finally {
+      state.peopleSaving = false;
+    }
+    if (adminAllowed()) await loadPeople();
+    else render();
+    window.scrollTo({ top: 0 });
+  }
+
   async function loadHandoffs() {
     state.handoffsLoading = true;
     render();
@@ -2744,7 +2921,7 @@
       <div class="admin-shell">
         ${renderTopbar()}
         <main class="admin-main">
-          ${state.activeView === "project" ? renderProjectCreator() : state.activeView === "cycles" ? renderCyclePlanner() : state.activeView === "production" ? renderProductionTable() : state.activeView === "task-times" ? renderTaskTimes() : state.activeView === "task-mapping" ? renderTaskMapping() : state.activeView === "templates" ? renderTemplates() : state.activeView === "releases" ? renderReleases() : state.activeView === "handoffs" ? renderHandoffs() : renderDashboard()}
+          ${state.activeView === "project" ? renderProjectCreator() : state.activeView === "cycles" ? renderCyclePlanner() : state.activeView === "production" ? renderProductionTable() : state.activeView === "task-times" ? renderTaskTimes() : state.activeView === "task-mapping" ? renderTaskMapping() : state.activeView === "templates" ? renderTemplates() : state.activeView === "releases" ? renderReleases() : state.activeView === "handoffs" ? renderHandoffs() : state.activeView === "people" ? renderPeople() : renderDashboard()}
         </main>
       </div>
     `;
@@ -2771,7 +2948,7 @@
   root.addEventListener("click", async event => {
     const viewButton = event.target.closest("[data-view]");
     if (viewButton) {
-      state.activeView = ["project", "cycles", "production", "task-times", "task-mapping", "templates", "releases", "handoffs"].includes(viewButton.dataset.view) ? viewButton.dataset.view : "dashboard";
+      state.activeView = ["project", "cycles", "production", "task-times", "task-mapping", "templates", "releases", "handoffs", "people"].includes(viewButton.dataset.view) ? viewButton.dataset.view : "dashboard";
       render();
       if (state.activeView === "cycles") {
         if (!state.cyclePlanner) await loadCyclePlanner();
@@ -2787,6 +2964,8 @@
         if (!state.releases) await loadReleases();
       } else if (state.activeView === "handoffs") {
         if (!state.handoffs) await loadHandoffs();
+      } else if (state.activeView === "people") {
+        if (!state.people) await loadPeople();
       } else if (state.activeView === "project" && !state.project && !state.projectLoading) {
         try {
           await loadProjectCreator();
@@ -2848,6 +3027,7 @@
     const action = event.target.closest("[data-action]")?.dataset.action;
     if (action === "reload") {
       await loadAll();
+      if (state.activeView === "people") await loadPeople();
     } else if (action === "logout") {
       await logout();
     } else if (action === "templates-load") {
@@ -2946,6 +3126,8 @@
         state.releasesMessage = error.message || "Could not create the Fabrication project.";
       }
       await loadReleases();
+    } else if (action?.startsWith("people-")) {
+      await handlePeopleAction(action, event.target.closest("[data-action]").dataset.email || "");
     } else if (action === "handoff-type-save") {
       const key = event.target.closest("[data-action]").dataset.type;
       try {
@@ -3422,6 +3604,13 @@
       next?.setSelectionRange(next.value.length, next.value.length);
     }
   };
+  // Keeps what was typed on the People page when it redraws, for example after an error.
+  root.addEventListener("input", event => {
+    const input = event.target.closest("[data-people-field]");
+    if (input) state.peopleDraft[input.dataset.peopleField] = input.type === "checkbox" ? input.checked : input.value;
+    if (input?.dataset.peopleField === "add.shopWork") render();
+  });
+
   root.addEventListener("input", event => {
     const input = event.target.closest('[data-production-filter="vin"]');
     if (input) applyProductionFilter(input);
