@@ -34,9 +34,11 @@ function cleanRole(value) {
   return role;
 }
 
+// Blank means the standard shop day, which is how everyone on the list was set up.
 function cleanHours(value) {
+  if (text(value) === "") return null;
   const hours = Number(value);
-  if (text(value) === "" || !(hours > 0 && hours <= 12)) throw refuse("Hours per day has to be a number above 0, up to 12.");
+  if (!(hours > 0 && hours <= 12)) throw refuse("Hours per day has to be a number above 0, up to 12. Leave it blank for the standard shop day.");
   return Math.round(hours * 100) / 100;
 }
 
@@ -86,14 +88,9 @@ export async function peoplePayload(client, lockedRoles = new Set()) {
   const { rows: departments } = await client.query(
     "select distinct trim(home_section_column) as name from hb.work_force where nullif(trim(home_section_column), '') is not null order by 1"
   );
-  const { rows: [hours] } = await client.query(
-    `select hours_per_day::float as hours from hb.work_force where actively_employed and hours_per_day > 0
-      group by hours_per_day order by count(*) desc, hours_per_day desc limit 1`
-  );
   return {
     people: rows.map(row => describe(row, lockedRoles)),
-    departments: departments.map(row => row.name),
-    defaultHoursPerDay: hours?.hours ?? null
+    departments: departments.map(row => row.name)
   };
 }
 
@@ -155,7 +152,8 @@ async function addPerson(client, body, tools) {
 async function saveDetails(client, body, person) {
   if (!person.onWorkerList) throw refuse(`${person.name} isn't on the worker list.`);
   const name = cleanName(body.name);
-  const department = await cleanDepartment(client, body.department);
+  // Some people have no department; saving their name or hours must not force one on them.
+  const department = !text(body.department) && !person.department ? null : await cleanDepartment(client, body.department);
   const hours = cleanHours(body.hoursPerDay);
   await client.query(
     "update hb.work_force set worker_name = $2, home_section_column = $3, hours_per_day = $4 where lower(worker_email) = $1",

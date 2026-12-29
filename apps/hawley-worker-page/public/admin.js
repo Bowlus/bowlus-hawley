@@ -2131,7 +2131,6 @@
     const busy = state.peopleSaving ? "disabled" : "";
     const departments = [["", "Pick one"], ...data.departments.map(name => [name, name])];
     const roles = Object.entries(PEOPLE_ROLES);
-    const hours = data.defaultHoursPerDay ?? "";
     const shopWork = peopleValue("add.shopWork", true);
     const person = data.people.find(row => row.email === state.peopleEdit);
     const shown = data.people.filter(row => state.peopleShowOff || row.status !== "off");
@@ -2146,8 +2145,8 @@
               <tr>
                 <td>${escapeHtml(row.name)}</td>
                 <td>${escapeHtml(row.email)}</td>
-                <td>${escapeHtml(row.onWorkerList ? row.department : "Sign-in only")}</td>
-                <td>${escapeHtml(row.hoursPerDay ?? "")}</td>
+                <td>${escapeHtml(row.onWorkerList ? row.department || "None" : "Sign-in only")}</td>
+                <td>${escapeHtml(row.hoursPerDay ?? (row.onWorkerList ? "Standard" : ""))}</td>
                 <td>${escapeHtml(PEOPLE_ROLES[row.role] || row.role)}</td>
                 <td><span class="chip ${PEOPLE_STATUS[row.status][0]}">${escapeHtml(PEOPLE_STATUS[row.status][1])}</span></td>
                 <td>${row.lastLoginAt ? escapeHtml(new Date(row.lastLoginAt).toLocaleDateString()) : "Never"}</td>
@@ -2168,7 +2167,7 @@
             ${peopleInput("Asana email", "add.email", "", 'inputmode="email" autocapitalize="none" spellcheck="false"')}
             ${peopleSelect("Role", "add.role", "worker", roles)}
             ${shopWork ? peopleSelect("Department", "add.department", "", departments) : ""}
-            ${shopWork ? peopleInput("Hours per day", "add.hoursPerDay", hours, 'inputmode="decimal"') : ""}
+            ${shopWork ? peopleInput("Hours per day (blank = standard)", "add.hoursPerDay", "", 'inputmode="decimal"') : ""}
             ${peopleInput(shopWork ? "Temporary password (can be set later)" : "Temporary password", "add.password", "", 'autocapitalize="none" spellcheck="false"')}
           </div>
           <label class="muted" style="display: block; margin: 12px 0;"><input type="checkbox" data-people-field="add.shopWork" ${shopWork ? "checked" : ""} /> Does shop work (gets a worker page and counts in shop capacity)</label>
@@ -2189,8 +2188,8 @@
           ${person.status === "off" ? `<p class="muted">Access is off. Their history is kept.</p>${button("people-on", "Turn access back on", "primary")}` : `
           ${person.onWorkerList ? `<div class="cycle-plan-form" style="margin-bottom: 16px;">
             ${peopleInput("Name", "edit.name", person.name)}
-            ${peopleSelect("Department", "edit.department", person.department, departments)}
-            ${peopleInput("Hours per day", "edit.hoursPerDay", person.hoursPerDay ?? "", 'inputmode="decimal"')}
+            ${peopleSelect("Department", "edit.department", person.department, person.department ? departments : [["", "None"], ...departments.slice(1)])}
+            ${peopleInput("Hours per day (blank = standard)", "edit.hoursPerDay", person.hoursPerDay ?? "", 'inputmode="decimal"')}
             ${button("people-details", "Save details")}
           </div>` : ""}
           <div class="cycle-plan-form" style="margin-bottom: 16px;">

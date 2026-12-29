@@ -61,7 +61,7 @@ test("adding a tech puts them on the worker list with a sign-in", async () => {
 
 test("a bad entry saves nothing", async () => {
   const { change, user, worker } = await database();
-  for (const [bad, message] of [[{ email: "nope" }, /email/], [{ name: "" }, /name/], [{ department: "Moon" }, /department/], [{ hoursPerDay: "0" }, /Hours/], [{ hoursPerDay: "" }, /Hours/], [{ role: "boss" }, /Pick/], [{ password: "short" }, /8 characters/], [{ shopWork: false, password: "" }, /password/]]) {
+  for (const [bad, message] of [[{ email: "nope" }, /email/], [{ name: "" }, /name/], [{ department: "Moon" }, /department/], [{ hoursPerDay: "0" }, /Hours/], [{ department: "" }, /department/], [{ role: "boss" }, /Pick/], [{ password: "short" }, /8 characters/], [{ shopWork: false, password: "" }, /password/]]) {
     await assert.rejects(change({ ...newTech, ...bad }), message);
   }
   await assert.rejects(change({ action: "toString", email: "wes@example.com" }), /Unknown change/);
@@ -114,10 +114,21 @@ test("a new password signs out old sessions; saving details keeps the sign-in", 
   assert.deepEqual([(await user("wes@example.com")).password_hash, await openSessions("wes@example.com")], ["hashed:brand-new-1", 0]);
 });
 
+test("blank hours mean the standard day, and people without a department can still be edited", async () => {
+  const { db, change, worker } = await database();
+  await change({ ...newTech, hoursPerDay: "" });
+  assert.equal((await worker("new.tech@example.com")).hours_per_day, null);
+  await db.exec("update hb.work_force set home_section_column = null where worker_email = 'wes@example.com'");
+  await change({ action: "details", email: "wes@example.com", name: "Wesley", department: "", hoursPerDay: "" });
+  const row = await worker("wes@example.com");
+  assert.deepEqual([row.worker_name, row.home_section_column, row.hours_per_day], ["Wesley", null, null]);
+  await assert.rejects(change({ action: "details", email: "ana@example.com", name: "Ana", department: "", hoursPerDay: "" }), /department/);
+});
+
 test("the list never includes password data, and worker page addresses match the server's", async () => {
   const { db } = await database();
   const payload = await peoplePayload(db);
-  assert.deepEqual([payload.departments, payload.defaultHoursPerDay, payload.people.length], [["Fab", "Phase B"], 7.5, 2]);
+  assert.deepEqual([payload.departments, payload.people.length], [["Fab", "Phase B"], 2]);
   assert.doesNotMatch(JSON.stringify(payload), /hash|"x"/i);
   assert.equal(workerKeyForEmail("asana+Jo.Q@example.com"), "asana-jo-q-example-com");
 });
