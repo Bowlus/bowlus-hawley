@@ -16,6 +16,7 @@ import { applyPeopleChange, peoplePayload } from "./people.js";
 import { applyPartsChange, isPartsEditor, partDetailPayload, partsListPayload } from "./parts-desk.js";
 import { HANDOFF_ISSUES, checkDeliver, checkPack, checkReceive, handoffLabel, summarizeLines } from "./handoffs.js";
 import { createTaskCommentCache } from "./task-comments.js";
+import { taskVin } from "./task-vin.js";
 import { ASANA_CYCLE_FIELD_GID, addCycleOptions, pushCycleField } from "./asana-cycle-push.js";
 import { buildCyclePreview, cyclePlannerOverview, pendingAsanaPushes, productionScheduleRows, publishCyclePlan, recordAsanaPushResults } from "./cycle-planner.js";
 import { getDatabaseConfig } from "../postgres-sync/src/config.js";
@@ -2116,7 +2117,7 @@ function taskFromRow(row) {
     workArea,
     workAreaKey: row.inferred_work_area_key || "",
     cycle: formatCycleName(row.cycle_name),
-    vin: row.vin || "",
+    vin: taskVin(row),
     quantity: Number(row.quantity) || null,
     isFabrication: /^fabrication\b/i.test(String(row.asana_portfolio_name || "").trim()),
     assignedHours: round(estimatedHours),
